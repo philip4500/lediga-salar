@@ -265,7 +265,7 @@ function status(Lst,isToday,nm){
   const t=L();
   if(!isToday) return Lst.length?{c:"busy",t:t.nb(Lst.length)}:{c:"",t:t.freeAll};
   const cur=Lst.find(b=>mins(b.s)<=nm&&nm<mins(b.e));
-  if(cur){let end=mins(cur.e);for(const b of Lst)if(mins(b.s)<=end&&mins(b.e)>end)end=mins(b.e);
+  if(cur){let end=mins(cur.e);for(const b of Lst)if(mins(b.s)<end+30&&mins(b.e)>end)end=mins(b.e);
     return{c:"busy",t:end>=1440?t.busyRest:t.freeFrom+hm(end),free:false};}
   const up=Lst.find(b=>mins(b.s)>nm);
   if(!up) return{c:"",t:t.freeRest,free:true};
