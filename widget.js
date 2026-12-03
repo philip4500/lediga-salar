@@ -54,7 +54,7 @@ async function fetchData() {
     const L = by[n].sort((a, b) => a.s - b.s);
     const cur = L.find(b => b.s <= nm && nm < b.e);
     if (cur) {
-      let end = cur.e; for (const b of L) if (b.s <= end && b.e > end) end = b.e;
+      let end = cur.e; for (const b of L) if (b.s < end + 30 && b.e > end) end = b.e;
       return { n, L, free: false, color: C.red, short: end >= 1440 ? TX.allDay : TX.from + hm(end), long: end >= 1440 ? TX.busyRest : TX.freeFrom + hm(end) };
     }
     const up = L.find(b => b.s > nm);
