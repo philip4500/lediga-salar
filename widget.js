@@ -7,8 +7,8 @@ const PAGE = "https://philip4500.github.io/lediga-salar/";
 const START = 7, END = 22;
 const LANG = String(args.widgetParameter || "sv").toLowerCase().startsWith("en") ? "en" : "sv";
 const TX = {
-  sv: { title: "Datorsalar", free: "lediga", from: "fr. ", until: "till ", rest: "resten", allDay: "hela dagen", freeFrom: "Ledig från ", freeUntil: "Ledig till ", freeRest: "Ledig resten av dagen", busyRest: "Bokad resten av dagen", of: n => "av " + n + " salar lediga", upd: "uppdaterad ", err: "Kunde inte hämta schemat" },
-  en: { title: "Computer labs", free: "free", from: "from ", until: "until ", rest: "all day", allDay: "all day", freeFrom: "Free from ", freeUntil: "Free until ", freeRest: "Free rest of day", busyRest: "Booked rest of day", of: n => "of " + n + " labs free", upd: "updated ", err: "Couldn't load schedule" },
+  sv: { title: "Datorsalar", free: "lediga", from: "fr. ", until: "till ", rest: "resten", allDay: "hela dagen", freeFrom: "Ledig från ", freeWin: "Ledig ", freeUntil: "Ledig till ", freeRest: "Ledig resten av dagen", busyRest: "Bokad resten av dagen", of: n => "av " + n + " salar lediga", upd: "uppdaterad ", err: "Kunde inte hämta schemat" },
+  en: { title: "Computer labs", free: "free", from: "from ", until: "until ", rest: "all day", allDay: "all day", freeFrom: "Free from ", freeWin: "Free ", freeUntil: "Free until ", freeRest: "Free rest of day", busyRest: "Booked rest of day", of: n => "of " + n + " labs free", upd: "updated ", err: "Couldn't load schedule" },
 }[LANG];
 
 // Anonym statistik: räknar en widget-användare per enhet och dag (GoatCounter, inga personuppgifter).
@@ -55,7 +55,8 @@ async function fetchData() {
     const cur = L.find(b => b.s <= nm && nm < b.e);
     if (cur) {
       let end = cur.e; for (const b of L) if (b.s < end + 30 && b.e > end) end = b.e;
-      return { n, L, free: false, color: C.red, short: end >= 1440 ? TX.allDay : TX.from + hm(end), long: end >= 1440 ? TX.busyRest : TX.freeFrom + hm(end) };
+      const nx = L.find(b => b.s >= end);
+      return { n, L, free: false, color: C.red, short: end >= 1440 ? TX.allDay : TX.from + hm(end), long: end >= 1440 ? TX.busyRest : nx ? TX.freeWin + hm(end) + "–" + hm(nx.s) : TX.freeFrom + hm(end) };
     }
     const up = L.find(b => b.s > nm);
     if (!up) return { n, L, free: true, color: C.green, short: TX.rest, long: TX.freeRest };
