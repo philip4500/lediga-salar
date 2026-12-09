@@ -183,7 +183,7 @@ sv:{title:"Datorsalar",rooms:"Salar",settings:"Inställningar",appearance:"Utsee
  today:"Idag",tomorrow:"Imorgon",days:["sön","mån","tis","ons","tor","fre","lör"],updated:"Uppdaterad ",loading:"Hämtar schema…",
  err:"Kunde inte hämta schemat från TimeEdit. Försök igen om en stund.",
  freeNow:(f,n)=>f+" av "+n+" lediga nu",freeDay:(f,n)=>f+" av "+n+" helt lediga",soonHint:"Orange prick = bokas inom 30 min",allBusy:"Alla salar är bokade just nu",dayHint:"utan bokningar den dagen",
- freeUntil:"Ledig till ",freeFrom:"Ledig från ",freeRest:"Ledig resten av dagen",busyRest:"Bokad resten av dagen",freeAll:"Ledig hela dagen",nb:n=>n+(n>1?" bokningar":" bokning"),none:"Inga bokningar.",booking:"Bokning",
+ freeUntil:"Ledig till ",freeFrom:"Ledig från ",freeWin:"Ledig ",freeRest:"Ledig resten av dagen",busyRest:"Bokad resten av dagen",freeAll:"Ledig hela dagen",nb:n=>n+(n>1?" bokningar":" bokning"),none:"Inga bokningar.",booking:"Bokning",
  foot:"Tryck på en sal för att se bokningarna. Orange = tentamen. Data från TimeEdit, uppdateras var 5:e minut.",
  widget:"Widget för hemskärmen",lead:"Visa salarna direkt på hemskärmen eller skrivbordet.",copy:"Kopiera widget-kod",copied:"Kopierad ✓",
  steps:'<li>Widgeten körs i appen Scriptable (gratis i App Store).</li><li>Kopiera koden nedan, öppna Scriptable, tryck + och klistra in. Döp skriptet till Datorsalar.</li><li>Lägg till en Scriptable-widget på hemskärmen, håll in den → Redigera → välj skriptet Datorsalar. Skriv <code>en</code> under Parameter för engelska.</li>',
@@ -195,7 +195,7 @@ en:{title:"Computer labs",rooms:"Rooms",settings:"Settings",appearance:"Appearan
  today:"Today",tomorrow:"Tomorrow",days:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],updated:"Updated ",loading:"Loading schedule…",
  err:"Couldn't load the schedule from TimeEdit. Try again in a moment.",
  freeNow:(f,n)=>f+" of "+n+" free now",freeDay:(f,n)=>f+" of "+n+" free all day",soonHint:"Orange dot = booked within 30 min",allBusy:"All rooms are booked right now",dayHint:"with no bookings that day",
- freeUntil:"Free until ",freeFrom:"Free from ",freeRest:"Free for the rest of the day",busyRest:"Booked for the rest of the day",freeAll:"Free all day",nb:n=>n+(n>1?" bookings":" booking"),none:"No bookings.",booking:"Booking",
+ freeUntil:"Free until ",freeFrom:"Free from ",freeWin:"Free ",freeRest:"Free for the rest of the day",busyRest:"Booked for the rest of the day",freeAll:"Free all day",nb:n=>n+(n>1?" bookings":" booking"),none:"No bookings.",booking:"Booking",
  foot:"Tap a room to see its bookings. Orange = exam. Data from TimeEdit, refreshed every 5 minutes.",
  widget:"Home screen widget",lead:"Show the rooms right on your home screen or desktop.",copy:"Copy widget code",copied:"Copied ✓",
  steps:'<li>The widget runs in the app Scriptable (free on the App Store).</li><li>Copy the code below, open Scriptable, tap + and paste. Name the script Datorsalar.</li><li>Add a Scriptable widget to your home screen, long-press it → Edit → pick the script Datorsalar. Type <code>en</code> as Parameter for English.</li>',
@@ -266,7 +266,8 @@ function status(Lst,isToday,nm){
   if(!isToday) return Lst.length?{c:"busy",t:t.nb(Lst.length)}:{c:"",t:t.freeAll};
   const cur=Lst.find(b=>mins(b.s)<=nm&&nm<mins(b.e));
   if(cur){let end=mins(cur.e);for(const b of Lst)if(mins(b.s)<end+30&&mins(b.e)>end)end=mins(b.e);
-    return{c:"busy",t:end>=1440?t.busyRest:t.freeFrom+hm(end),free:false};}
+    const nx=Lst.find(b=>mins(b.s)>=end);
+    return{c:"busy",t:end>=1440?t.busyRest:nx?t.freeWin+hm(end)+"–"+nx.s:t.freeFrom+hm(end),free:false};}
   const up=Lst.find(b=>mins(b.s)>nm);
   if(!up) return{c:"",t:t.freeRest,free:true};
   return{c:mins(up.s)-nm<=30?"soon":"",t:t.freeUntil+up.s,free:true};
