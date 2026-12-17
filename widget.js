@@ -1,146 +1,253 @@
-// Datorsalar – widget för Scriptable (iOS)
-// Visar om Bifrost, Glase, Valhall, Alfheim, Jotunheim, Vanheim, Gimle, Elivågor och Glitner är lediga just nu.
-// Data: TimeEdit (LiU). Webbversion: https://philip4500.github.io/lediga-salar/
+// Datorsalar – Scriptable widget (iOS).
+// Shows which LiU computer labs are free right now, using the same room list as the website.
+// Widget parameter "en" switches to English.
 
-const ROOMS = [["Bifrost","264060.195"],["Glase","660756.195"],["Valhall","267189.195"],["Alfheim","264001.195"],["Jotunheim","990783.195"],["Vanheim","990784.195"],["Gimle","660753.195"],["Elivågor","660754.195"],["Glitner","660755.195"]];
-const PAGE = "https://philip4500.github.io/lediga-salar/";
-const START = 7, END = 22;
-const LANG = String(args.widgetParameter || "sv").toLowerCase().startsWith("en") ? "en" : "sv";
-const TX = {
-  sv: { title: "Datorsalar", free: "lediga", from: "fr. ", until: "till ", rest: "resten", allDay: "hela dagen", freeFrom: "Ledig från ", freeWin: "Ledig ", freeUntil: "Ledig till ", freeRest: "Ledig resten av dagen", busyRest: "Bokad resten av dagen", of: n => "av " + n + " salar lediga", upd: "uppdaterad ", err: "Kunde inte hämta schemat" },
-  en: { title: "Computer labs", free: "free", from: "from ", until: "until ", rest: "all day", allDay: "all day", freeFrom: "Free from ", freeWin: "Free ", freeUntil: "Free until ", freeRest: "Free rest of day", busyRest: "Booked rest of day", of: n => "of " + n + " labs free", upd: "updated ", err: "Couldn't load schedule" },
+const SITE = "https://philip4500.github.io/lediga-salar/";
+const TIMEEDIT_URL = "https://cloud.timeedit.net/liu/web/schema/ri.json";
+const DAY_START = 7 * 60, DAY_END = 22 * 60;   // timeline, minutes after midnight
+const MERGE_GAP = 30;                          // gaps shorter than this count as still booked
+const SOON = 30;                               // free room turns orange this long before a booking
+const REFRESH_MIN = 10;
+
+const LANG = String(args.widgetParameter || "").toLowerCase().startsWith("en") ? "en" : "sv";
+const S = {
+  sv: {
+    title: "Datorsalar", free: "lediga", of: n => `av ${n} salar lediga`, updated: "uppdaterad", error: "Kunde inte hämta schemat",
+    short: { until: t => `till ${t}`, from: t => `fr. ${t}`, rest: "resten", allDay: "hela dagen" },
+    long: { until: t => `Ledig till ${t}`, from: t => `Ledig från ${t}`, window: (a, b) => `Ledig ${a}–${b}`, rest: "Ledig resten av dagen", allDay: "Bokad resten av dagen" },
+  },
+  en: {
+    title: "Computer labs", free: "free", of: n => `of ${n} labs free`, updated: "updated", error: "Couldn't load schedule",
+    short: { until: t => `until ${t}`, from: t => `from ${t}`, rest: "all day", allDay: "all day" },
+    long: { until: t => `Free until ${t}`, from: t => `Free from ${t}`, window: (a, b) => `Free ${a}–${b}`, rest: "Free rest of day", allDay: "Booked rest of day" },
+  },
 }[LANG];
 
-// Anonym statistik: räknar en widget-användare per enhet och dag (GoatCounter, inga personuppgifter).
-async function ping() {
-  try {
-    const fm = FileManager.local(), f = fm.joinPath(fm.documentsDirectory(), "datorsalar-ping.txt");
-    const today = new Date().toISOString().slice(0, 10);
-    if (fm.fileExists(f) && fm.readString(f) === today) return;
-    const r = new Request("https://lediga-salar.goatcounter.com/count?p=" + encodeURIComponent("widget-" + (config.widgetFamily || "app")) + "&t=Widget&e=true&rnd=" + Math.random());
-    await r.load(); fm.writeString(f, today);
-  } catch (e) {}
-}
-
+const dyn = (light, dark, alpha = 1) => Color.dynamic(new Color(light, alpha), new Color(dark, alpha));
 const C = {
-  bg:    Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
-  ink:   Color.dynamic(new Color("#000000"), new Color("#ffffff")),
-  sec:   Color.dynamic(new Color("#3c3c43", 0.6), new Color("#ebebf5", 0.6)),
-  fill:  Color.dynamic(new Color("#787880", 0.16), new Color("#787880", 0.32)),
-  green: Color.dynamic(new Color("#34c759"), new Color("#30d158")),
-  red:   Color.dynamic(new Color("#ff3b30"), new Color("#ff453a")),
-  orange:Color.dynamic(new Color("#ff9500"), new Color("#ff9f0a")),
-  blue:  Color.dynamic(new Color("#007aff"), new Color("#0a84ff")),
+  bg: dyn("#ffffff", "#1c1c1e"),
+  ink: dyn("#000000", "#ffffff"),
+  muted: dyn("#3c3c43", "#ebebf5", 0.6),
+  free: dyn("#34c759", "#30d158"),
+  soon: dyn("#ff9500", "#ff9f0a"),
+  busy: dyn("#ff3b30", "#ff453a"),
 };
 
+const fm = FileManager.local();
+const file = name => fm.joinPath(fm.documentsDirectory(), `datorsalar-${name}`);
 const pad = n => String(n).padStart(2, "0");
-const iso = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
-const mins = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
-const hm = m => pad(Math.floor(m / 60)) + ":" + pad(m % 60);
+const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const toMinutes = hhmm => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+const toClock = min => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 
-async function fetchData() {
-  const now = new Date(), ds = iso(now), c = ds.replace(/-/g, "");
-  const url = "https://cloud.timeedit.net/liu/web/schema/ri.json?h=t&sid=3&p=" + c + ".x," + c + ".x&objects=" + ROOMS.map(r => r[1]).join(",") + "&ox=0&types=0&fe=0";
-  const j = await new Request(url).loadJSON();
-  const H = j.columnheaders, li = H.indexOf("Lokal"), ti = H.indexOf("Undervisningstyp");
-  const by = {}; ROOMS.forEach(([n]) => by[n] = []);
-  for (const b of j.reservations || []) {
-    const rooms = (b.columns[li] || "").split(",").map(s => s.trim());
-    const s = b.startdate < ds ? 0 : mins(b.starttime), e = b.enddate > ds ? 1440 : mins(b.endtime);
-    for (const [n] of ROOMS) if (rooms.includes(n)) by[n].push({ s, e, exam: /tentamen/i.test(b.columns[ti] || "") });
+// ---------------------------------------------------------------- data
+
+// The room list lives on the website, so new rooms show up without re-copying this script.
+// The last good copy is cached for when the site can't be reached.
+async function loadRooms() {
+  try {
+    const rooms = await new Request(SITE + "rooms.json").loadJSON();
+    fm.writeString(file("rooms.json"), JSON.stringify(rooms));
+    return rooms;
+  } catch (err) {
+    if (fm.fileExists(file("rooms.json"))) return JSON.parse(fm.readString(file("rooms.json")));
+    throw err;
   }
-  const nm = now.getHours() * 60 + now.getMinutes();
-  return ROOMS.map(([n]) => {
-    const L = by[n].sort((a, b) => a.s - b.s);
-    const cur = L.find(b => b.s <= nm && nm < b.e);
-    if (cur) {
-      let end = cur.e; for (const b of L) if (b.s < end + 30 && b.e > end) end = b.e;
-      const nx = L.find(b => b.s >= end);
-      return { n, L, free: false, color: C.red, short: end >= 1440 ? TX.allDay : TX.from + hm(end), long: end >= 1440 ? TX.busyRest : nx ? TX.freeWin + hm(end) + "–" + hm(nx.s) : TX.freeFrom + hm(end) };
-    }
-    const up = L.find(b => b.s > nm);
-    if (!up) return { n, L, free: true, color: C.green, short: TX.rest, long: TX.freeRest };
-    return { n, L, free: true, color: up.s - nm <= 30 ? C.orange : C.green, short: TX.until + hm(up.s), long: TX.freeUntil + hm(up.s) };
+}
+
+async function loadStatuses(rooms, now) {
+  const date = isoDate(new Date()), compact = date.replace(/-/g, "");
+  const url = `${TIMEEDIT_URL}?h=t&sid=3&p=${compact}.x,${compact}.x&objects=${rooms.map(r => r.id).join(",")}&ox=0&types=0&fe=0`;
+  const json = await new Request(url).loadJSON();
+  const roomCol = json.columnheaders.indexOf("Lokal");
+  const typeCol = json.columnheaders.indexOf("Undervisningstyp");
+
+  const byRoom = new Map(rooms.map(r => [r.name, []]));
+  for (const r of json.reservations || []) {
+    const booking = {
+      start: r.startdate < date ? 0 : toMinutes(r.starttime),
+      end: r.enddate > date ? 24 * 60 : toMinutes(r.endtime),
+      exam: /tentamen/i.test(r.columns[typeCol] || ""),
+    };
+    for (const name of (r.columns[roomCol] || "").split(",")) byRoom.get(name.trim())?.push(booking);
+  }
+
+  return rooms.map(({ name }) => {
+    const bookings = byRoom.get(name).sort((a, b) => a.start - b.start);
+    return { name, bookings, ...status(bookings, now) };
   });
 }
 
-function dot(stack, color, size) {
-  const d = stack.addStack(); d.size = new Size(size, size); d.cornerRadius = size / 2; d.backgroundColor = color;
+function status(bookings, now) {
+  const current = bookings.find(b => b.start <= now && now < b.end);
+  if (current) {
+    let end = current.end;
+    for (const b of bookings) if (b.start < end + MERGE_GAP && b.end > end) end = b.end;
+    if (end >= 24 * 60) return { kind: "busy", short: S.short.allDay, long: S.long.allDay };
+    const next = bookings.find(b => b.start >= end);
+    return {
+      kind: "busy",
+      short: S.short.from(toClock(end)),
+      long: next ? S.long.window(toClock(end), toClock(next.start)) : S.long.from(toClock(end)),
+    };
+  }
+  const next = bookings.find(b => b.start > now);
+  if (!next) return { kind: "free", short: S.short.rest, long: S.long.rest };
+  return {
+    kind: next.start - now <= SOON ? "soon" : "free",
+    short: S.short.until(toClock(next.start)),
+    long: S.long.until(toClock(next.start)),
+  };
 }
 
-function bar(L, nm, w, h) {
-  const ctx = new DrawContext(); ctx.size = new Size(w, h); ctx.opaque = false; ctx.respectScreenScale = true;
-  const x = m => Math.max(0, Math.min(w, (m - START * 60) / ((END - START) * 60) * w));
-  const isDark = Device.isUsingDarkAppearance();
-  ctx.setFillColor(new Color("#787880", isDark ? 0.32 : 0.16));
-  const p = new Path(); p.addRoundedRect(new Rect(0, 0, w, h), h / 2, h / 2); ctx.addPath(p); ctx.fillPath();
-  for (const b of L) {
-    const a = x(b.s), z = x(b.e); if (z <= a) continue;
-    ctx.setFillColor(new Color(b.exam ? "#ff9500" : "#ff3b30", 0.9)); ctx.fillRect(new Rect(a, 0, z - a, h));
+// Anonymous usage count: one hit per device and day (GoatCounter, no personal data).
+async function ping() {
+  try {
+    const today = isoDate(new Date());
+    if (fm.fileExists(file("ping.txt")) && fm.readString(file("ping.txt")) === today) return;
+    await new Request(`https://lediga-salar.goatcounter.com/count?p=widget-${config.widgetFamily || "app"}&t=Widget&e=true&rnd=${Math.random()}`).load();
+    fm.writeString(file("ping.txt"), today);
+  } catch {}
+}
+
+// ---------------------------------------------------------------- drawing
+
+function dot(stack, kind, size) {
+  const d = stack.addStack();
+  d.size = new Size(size, size);
+  d.cornerRadius = size / 2;
+  d.backgroundColor = C[kind];
+}
+
+function addText(stack, value, font, color, lines = 1) {
+  const t = stack.addText(value);
+  t.font = font;
+  t.textColor = color;
+  t.lineLimit = lines;
+  return t;
+}
+
+function timeline(bookings, now, width, height) {
+  const ctx = new DrawContext();
+  ctx.size = new Size(width, height);
+  ctx.opaque = false;
+  ctx.respectScreenScale = true;
+  const dark = Device.isUsingDarkAppearance();
+  const x = min => Math.max(0, Math.min(width, ((min - DAY_START) / (DAY_END - DAY_START)) * width));
+
+  const track = new Path();
+  track.addRoundedRect(new Rect(0, 0, width, height), height / 2, height / 2);
+  ctx.addPath(track);
+  ctx.setFillColor(new Color("#787880", dark ? 0.32 : 0.16));
+  ctx.fillPath();
+
+  for (const b of bookings) {
+    const a = x(b.start), z = x(b.end);
+    if (z <= a) continue;
+    ctx.setFillColor(new Color(b.exam ? "#ff9500" : "#ff3b30", 0.9));
+    ctx.fillRect(new Rect(a, 0, z - a, height));
   }
-  if (nm >= START * 60 && nm <= END * 60) { ctx.setFillColor(new Color(isDark ? "#0a84ff" : "#007aff")); ctx.fillRect(new Rect(x(nm) - 1, 0, 2, h)); }
+  if (now >= DAY_START && now <= DAY_END) {
+    ctx.setFillColor(new Color(dark ? "#0a84ff" : "#007aff"));
+    ctx.fillRect(new Rect(x(now) - 1, 0, 2, height));
+  }
   return ctx.getImage();
 }
 
-function header(w, rooms, compact) {
-  const free = rooms.filter(r => r.free).length;
-  const h = w.addStack(); h.centerAlignContent();
-  const t = h.addText(TX.title); t.font = Font.boldSystemFont(compact ? 15 : 17); t.textColor = C.ink;
-  h.addSpacer();
-  const f = h.addText(free + "/" + rooms.length + " " + TX.free); f.font = Font.semiboldSystemFont(compact ? 12 : 14); f.textColor = free ? C.green : C.red;
+function header(w, rooms, size) {
+  const free = rooms.filter(r => r.kind !== "busy").length;
+  const row = w.addStack();
+  row.centerAlignContent();
+  addText(row, S.title, Font.boldSystemFont(size), C.ink);
+  row.addSpacer();
+  addText(row, `${free}/${rooms.length} ${S.free}`, Font.semiboldSystemFont(size - 3), free ? C.free : C.busy);
 }
 
-async function build() {
-  const fam = config.widgetFamily || "large";
-  const w = new ListWidget(); w.backgroundColor = C.bg; w.url = PAGE;
-  w.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
-  let rooms;
-  try { rooms = await fetchData(); }
-  catch (e) { const t = w.addText(TX.err); t.font = Font.systemFont(13); t.textColor = C.sec; return w; }
-  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
-
-  if (fam === "small") {
-    w.setPadding(14, 14, 14, 14);
-    const free = rooms.filter(r => r.free).length;
-    const big = w.addText(String(free)); big.font = Font.boldRoundedSystemFont(40); big.textColor = free ? C.green : C.red;
-    const s = w.addText(TX.of(rooms.length)); s.font = Font.mediumSystemFont(12); s.textColor = C.sec;
-    w.addSpacer();
-    for (const r of rooms.filter(r => r.free).slice(0, 3)) {
-      const row = w.addStack(); row.centerAlignContent(); dot(row, r.color, 7); row.addSpacer(5);
-      const t = row.addText(r.n); t.font = Font.semiboldSystemFont(12); t.textColor = C.ink; t.lineLimit = 1;
-      w.addSpacer(2);
-    }
-  } else if (fam === "medium") {
-    w.setPadding(12, 16, 12, 16);
-    header(w, rooms, true); w.addSpacer(8);
-    const cols = w.addStack(); cols.spacing = 14;
-    const half = Math.ceil(rooms.length / 2);
-    for (const part of [rooms.slice(0, half), rooms.slice(half)]) {
-      const col = cols.addStack(); col.layoutVertically(); col.spacing = rooms.length > 8 ? 3 : 5;
-      for (const r of part) {
-        const row = col.addStack(); row.centerAlignContent(); row.size = new Size(0, rooms.length > 8 ? 16 : 18);
-        dot(row, r.color, 8); row.addSpacer(6);
-        const t = row.addText(r.n); t.font = Font.semiboldSystemFont(13); t.textColor = C.ink; t.lineLimit = 1;
-        row.addSpacer();
-        const s = row.addText(r.short); s.font = Font.systemFont(12); s.textColor = C.sec; s.lineLimit = 1;
-      }
-    }
-  } else {
-    w.setPadding(16, 16, 14, 16);
-    header(w, rooms, false); w.addSpacer(10);
-    for (const r of rooms) {
-      const row = w.addStack(); row.centerAlignContent();
-      dot(row, r.color, 9); row.addSpacer(8);
-      const t = row.addText(r.n); t.font = Font.semiboldSystemFont(rooms.length > 8 ? 14 : 15); t.textColor = C.ink;
-      row.addSpacer();
-      const s = row.addText(r.long); s.font = Font.systemFont(13); s.textColor = C.sec;
-      w.addSpacer(rooms.length > 8 ? 3 : 4);
-      const b = w.addStack(); b.addSpacer(17); const img = b.addImage(bar(r.L, nm, 280, 5)); img.imageSize = new Size(280, 5);
-      w.addSpacer(rooms.length > 8 ? 4 : 8);
-    }
-    w.addSpacer();
-    const f = w.addText("07–22 · " + TX.upd + hm(nm)); f.font = Font.systemFont(10); f.textColor = C.sec;
+function small(w, rooms) {
+  w.setPadding(14, 14, 14, 14);
+  const free = rooms.filter(r => r.kind !== "busy");
+  addText(w, String(free.length), Font.boldRoundedSystemFont(40), free.length ? C.free : C.busy);
+  addText(w, S.of(rooms.length), Font.mediumSystemFont(12), C.muted);
+  w.addSpacer();
+  for (const r of free.slice(0, 3)) {
+    const row = w.addStack();
+    row.centerAlignContent();
+    dot(row, r.kind, 7);
+    row.addSpacer(5);
+    addText(row, r.name, Font.semiboldSystemFont(12), C.ink);
+    w.addSpacer(2);
   }
+}
+
+function medium(w, rooms) {
+  const compact = rooms.length > 8;
+  w.setPadding(12, 16, 12, 16);
+  header(w, rooms, 15);
+  w.addSpacer(8);
+  const columns = w.addStack();
+  columns.spacing = 14;
+  const half = Math.ceil(rooms.length / 2);
+  for (const part of [rooms.slice(0, half), rooms.slice(half)]) {
+    const col = columns.addStack();
+    col.layoutVertically();
+    col.spacing = compact ? 3 : 5;
+    for (const r of part) {
+      const row = col.addStack();
+      row.centerAlignContent();
+      row.size = new Size(0, compact ? 16 : 18);
+      dot(row, r.kind, 8);
+      row.addSpacer(6);
+      addText(row, r.name, Font.semiboldSystemFont(13), C.ink);
+      row.addSpacer();
+      addText(row, r.short, Font.systemFont(12), C.muted);
+    }
+  }
+}
+
+function large(w, rooms, now) {
+  const compact = rooms.length > 8;
+  w.setPadding(16, 16, 14, 16);
+  header(w, rooms, 17);
+  w.addSpacer(10);
+  for (const r of rooms) {
+    const row = w.addStack();
+    row.centerAlignContent();
+    dot(row, r.kind, 9);
+    row.addSpacer(8);
+    addText(row, r.name, Font.semiboldSystemFont(compact ? 14 : 15), C.ink);
+    row.addSpacer();
+    addText(row, r.long, Font.systemFont(13), C.muted);
+    w.addSpacer(compact ? 3 : 4);
+    const bar = w.addStack();
+    bar.addSpacer(17);
+    bar.addImage(timeline(r.bookings, now, 280, 5)).imageSize = new Size(280, 5);
+    w.addSpacer(compact ? 4 : 8);
+  }
+  w.addSpacer();
+  addText(w, `07–22 · ${S.updated} ${toClock(now)}`, Font.systemFont(10), C.muted);
+}
+
+// ---------------------------------------------------------------- main
+
+async function build() {
+  const w = new ListWidget();
+  w.backgroundColor = C.bg;
+  w.url = SITE;
+  w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60 * 1000);
+
+  const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+  let rooms;
+  try {
+    rooms = await loadStatuses(await loadRooms(), now);
+  } catch {
+    addText(w, S.error, Font.systemFont(13), C.muted, 2);
+    return w;
+  }
+
+  const family = config.widgetFamily || "large";
+  if (family === "small") small(w, rooms);
+  else if (family === "medium") medium(w, rooms);
+  else large(w, rooms, now);
   return w;
 }
 
