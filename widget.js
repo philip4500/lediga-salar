@@ -1,8 +1,8 @@
 // Datorsalar – widget för Scriptable (iOS)
-// Visar om Bifrost, Vanheim, Jotunheim, Gimle, Valhall, Glase, Alfheim, Elivågor och Glitner är lediga just nu.
+// Visar om Bifrost, Glase, Valhall, Alfheim, Jotunheim, Vanheim, Gimle, Elivågor och Glitner är lediga just nu.
 // Data: TimeEdit (LiU). Webbversion: https://philip4500.github.io/lediga-salar/
 
-const ROOMS = [["Bifrost","264060.195"],["Vanheim","990784.195"],["Jotunheim","990783.195"],["Gimle","660753.195"],["Valhall","267189.195"],["Glase","660756.195"],["Alfheim","264001.195"],["Elivågor","660754.195"],["Glitner","660755.195"]];
+const ROOMS = [["Bifrost","264060.195"],["Glase","660756.195"],["Valhall","267189.195"],["Alfheim","264001.195"],["Jotunheim","990783.195"],["Vanheim","990784.195"],["Gimle","660753.195"],["Elivågor","660754.195"],["Glitner","660755.195"]];
 const PAGE = "https://philip4500.github.io/lediga-salar/";
 const START = 7, END = 22;
 const LANG = String(args.widgetParameter || "sv").toLowerCase().startsWith("en") ? "en" : "sv";
