@@ -1,8 +1,8 @@
 // Datorsalar – widget för Scriptable (iOS)
-// Visar om Bifrost, Vanheim, Jotunheim, Gimle, Valhall, Glase och Alfheim är lediga just nu.
+// Visar om Bifrost, Vanheim, Jotunheim, Gimle, Valhall, Glase, Alfheim, Elivågor och Glitner är lediga just nu.
 // Data: TimeEdit (LiU). Webbversion: https://philip4500.github.io/lediga-salar/
 
-const ROOMS = [["Bifrost","264060.195"],["Vanheim","990784.195"],["Jotunheim","990783.195"],["Gimle","660753.195"],["Valhall","267189.195"],["Glase","660756.195"],["Alfheim","264001.195"]];
+const ROOMS = [["Bifrost","264060.195"],["Vanheim","990784.195"],["Jotunheim","990783.195"],["Gimle","660753.195"],["Valhall","267189.195"],["Glase","660756.195"],["Alfheim","264001.195"],["Elivågor","660754.195"],["Glitner","660755.195"]];
 const PAGE = "https://philip4500.github.io/lediga-salar/";
 const START = 7, END = 22;
 const LANG = String(args.widgetParameter || "sv").toLowerCase().startsWith("en") ? "en" : "sv";
@@ -114,10 +114,11 @@ async function build() {
     w.setPadding(12, 16, 12, 16);
     header(w, rooms, true); w.addSpacer(8);
     const cols = w.addStack(); cols.spacing = 14;
-    for (const part of [rooms.slice(0, 4), rooms.slice(4)]) {
-      const col = cols.addStack(); col.layoutVertically(); col.spacing = 5;
+    const half = Math.ceil(rooms.length / 2);
+    for (const part of [rooms.slice(0, half), rooms.slice(half)]) {
+      const col = cols.addStack(); col.layoutVertically(); col.spacing = rooms.length > 8 ? 3 : 5;
       for (const r of part) {
-        const row = col.addStack(); row.centerAlignContent(); row.size = new Size(0, 18);
+        const row = col.addStack(); row.centerAlignContent(); row.size = new Size(0, rooms.length > 8 ? 16 : 18);
         dot(row, r.color, 8); row.addSpacer(6);
         const t = row.addText(r.n); t.font = Font.semiboldSystemFont(13); t.textColor = C.ink; t.lineLimit = 1;
         row.addSpacer();
@@ -130,12 +131,12 @@ async function build() {
     for (const r of rooms) {
       const row = w.addStack(); row.centerAlignContent();
       dot(row, r.color, 9); row.addSpacer(8);
-      const t = row.addText(r.n); t.font = Font.semiboldSystemFont(15); t.textColor = C.ink;
+      const t = row.addText(r.n); t.font = Font.semiboldSystemFont(rooms.length > 8 ? 14 : 15); t.textColor = C.ink;
       row.addSpacer();
       const s = row.addText(r.long); s.font = Font.systemFont(13); s.textColor = C.sec;
-      w.addSpacer(4);
+      w.addSpacer(rooms.length > 8 ? 3 : 4);
       const b = w.addStack(); b.addSpacer(17); const img = b.addImage(bar(r.L, nm, 280, 5)); img.imageSize = new Size(280, 5);
-      w.addSpacer(8);
+      w.addSpacer(rooms.length > 8 ? 4 : 8);
     }
     w.addSpacer();
     const f = w.addText("07–22 · " + TX.upd + hm(nm)); f.font = Font.systemFont(10); f.textColor = C.sec;
